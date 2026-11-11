@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SF Blocks – walkable prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #dcebf2; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas.dragging { cursor: grabbing; }
+  #hud {
+    position: fixed; left: 16px; bottom: 16px;
+    font: 13px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #2b3038; background: rgba(255, 255, 255, 0.82);
+    padding: 10px 14px; border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(40, 60, 80, 0.15);
+    pointer-events: none; user-select: none;
+  }
+  #hud b {
+    display: inline-block; min-width: 124px; font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div><b>W A S D / Arrows</b> walk</div>
+  <div><b>Drag mouse</b> look around</div>
+  <div><b>Shift</b> walk faster</div>
+</div>
+<script type="module">
+let THREE;
+try {
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+} catch (e) {
+  document.getElementById('hud').textContent =
+    'Could not load Three.js. Check your internet connection and reload.';
+  throw e;
+}
+
+// ---------- Layout ----------
+// 3x3 blocks of 44 m, separated and surrounded by 12 m streets. World spans -90..90.
+const BLOCKS = [-56, 0, 56];          // block centres (x and z)
+const STREETS = [-84, -28, 28, 84];   // street centre lines (x and z)
+const BLOCK_HALF = 22, LOT_HALF = 18.5, ROAD_HALF = 6, WORLD = 90, CURB = 0.15;
+
+// The hill: the northern block row climbs 10 m. Intersections stay flat.
+const HILL_H = 10, HILL_Z0 = -34, HILL_Z1 = -78;
+function H(z) {
+  let t = (HILL_Z0 - z) / (HILL_Z0 - HILL_Z1);
+  t = Math.min(1, Math.max(0, t));
+  return HILL_H * t * t * (3 - 2 * t);
+}
+const slope = z => H(z + 0.5) - H(z - 0.5);
+
+// Seeded random so the city is the same every load.
+let seed = 11;
+function rnd() {
+  seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+  let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296;
+}
+const pick = a => a[Math.floor(rnd() * a.length)];
+
+const PASTEL = ['#f4c7c3', '#f9e2b0', '#c9e4c5', '#bcd9ea', '#d9c8e8', '#f6d5b8', '#ece6d4', '#b8dcd4', '#f2b8a8', '#cfd8ef'];
+const GREY = ['#c9ccd1', '#aeb4bb', '#d8d6d0', '#9aa3ad', '#bfc5c9', '#cfc9bd'];
+const CAR = ['#e7b7a8', '#a9c7d9', '#d9d2bd', '#8fa7a0', '#f0e6d2', '#c5b3d6', '#7d8790', '#e9d58b', '#f5f5f2'];
+const DOOR = ['#7a5c58', '#4f6d7a', '#5d7361', '#8a6f4d', '#6b5b7b'];
+const LEAF = ['#8fbf7f', '#7fb08a', '#a3c97a', '#6fa57a'];
+
+// ---------- Geometry batching (whole city = one draw call) ----------
+const P = [], C = [];
+const colliders = [];   // [x0, x1, z0, z1]
+const _v = new THREE.Vector3(), _c = new THREE.Color();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+const WHEEL = new THREE.CylinderGeometry(0.33, 0.33, 0.25, 10).toNonIndexed();
+const TRUNK = new THREE.CylinderGeometry(0.14, 0.2, 1, 6).toNonIndexed();
+const BLOB = new THREE.IcosahedronGeometry(1, 0);   // already non-indexed
+
+function push(geo, m, color, followTerrain) {
+  const a = geo.attributes.position;
+  _c.set(color);
+  for (let i = 0; i < a.count; i++) {
+    _v.fromBufferAttribute(a, i).applyMatrix4(m);
+    if (followTerrain) _v.y += H(_v.z);
+    P.push(_v.x, _v.y, _v.z);
+    C.push(_c.r, _c.g, _c.b);
+  }
+}
+function box(cx, cy, cz, w, h, d, color, parent) {
+  _m.compose(_v.set(cx, cy, cz), _q.identity(), new THREE.Vector3(w, h, d));
+  if (parent) _m.premultiply(parent);
+  push(UNIT_BOX, _m.clone(), color);
+}
+function shape(geo, cx, cy, cz, sx, sy, sz, color) {
+  _m.compose(_v.set(cx, cy, cz), _q.identity(), new THREE.Vector3(sx, sy, sz));
+  push(geo, _m.clone(), color);
+}
+// A slab whose top follows the hill.
+function terrainBox(x0, x1, z0, z1, yTop, thick, color) {
+  const segs = Math.max(1, Math.round((z1 - z0) / 2));
+  const g = new THREE.BoxGeometry(x1 - x0, thick, z1 - z0, 1, 1, segs).toNonIndexed();
+  _m.makeTranslation((x0 + x1) / 2, yTop - thick / 2, (z0 + z1) / 2);
+  push(g, _m.clone(), color, true);
+  g.dispose();
+}
+
+// ---------- Roads ----------
+terrainBox(-WORLD, WORLD, -WORLD, WORLD, 0, 30, '#5f646b');
+
+const LINE = '#e6c75a', STRIPE = '#f1efe8';
+for (const s of STREETS) for (const b of BLOCKS) {
+  for (let t = -17; t <= 15; t += 6) {
+    terrainBox(s - 0.1, s + 0.1, b + t, b + t + 3, 0.03, 0.03, LINE);   // north-south streets
+    terrainBox(b + t, b + t + 3, s - 0.1, s + 0.1, 0.03, 0.03, LINE);   // east-west streets
+  }
+}
+for (const sx of STREETS) for (const sz of STREETS) {
+  for (let i = 0; i < 10; i++) {
+    const o = -4.5 + i;
+    if (sz > -80) terrainBox(sx + o - 0.25, sx + o + 0.25, sz - 9, sz - 6.5, 0.03, 0.03, STRIPE);
+    if (sz < 80)  terrainBox(sx + o - 0.25, sx + o + 0.25, sz + 6.5, sz + 9, 0.03, 0.03, STRIPE);
+    if (sx > -80) terrainBox(sx - 9, sx - 6.5, sz + o - 0.25, sz + o + 0.25, 0.03, 0.03, STRIPE);
+    if (sx < 80)  terrainBox(sx + 6.5, sx + 9, sz + o - 0.25, sz + o + 0.25, 0.03, 0.03, STRIPE);
+  }
+}
+
+// ---------- Buildings ----------
+function faceBox(f, t, y, bw, bh, thick, color) {
+  const n = f.pos + f.sign * thick / 2;
+  if (f.axis === 'x') box(n, y, f.c + t, thick, bh, bw, color);
+  else box(f.c + t, y, n, bw, bh, thick, color);
+}
+const faceZ = (f, t) => f.axis === 'x' ? f.c + t : f.pos;
+
+function windowGrid(f, yb, yt, startFloor, framed) {
+  const n = Math.max(1, Math.floor(f.w / 2.6)), sp = f.w / n;
+  for (let k = startFloor; yb + k * 3.2 + 2.7 < yt - 0.3; k++) {
+    for (let i = 0; i < n; i++) {
+      const t = -f.w / 2 + sp * (i + 0.5), y = yb + k * 3.2 + 1.9;
+      if (framed) faceBox(f, t, y, 1.5, 1.9, 0.06, '#fbf8f0');
+      faceBox(f, t, y, 1.15, 1.55, 0.1, rnd() < 0.2 ? '#a9c4d6' : '#6f8ba3');
+    }
+  }
+}
+
+function houseFacade(f, yb, yt, color) {
+  const q = f.w / 4, side = rnd() < 0.5 ? 1 : -1;
+  const gy = H(faceZ(f, -q * side)) + CURB, dy = H(faceZ(f, q * side)) + CURB;
+  // garage door and front door sit at local street level, so they step up the hill
+  faceBox(f, -q * side, gy + 0.95, Math.min(2.8, f.w * 0.38), 2.9, 0.08, '#e9e4d8');
+  faceBox(f, q * side, dy + 0.85, 1.1, 2.7, 0.08, pick(DOOR));
+  // bay window over the garage
+  const bw = Math.min(2.8, f.w * 0.4), b0 = yb + 3.0, b1 = yt - 0.3;
+  faceBox(f, -q * side, (b0 + b1) / 2, bw, b1 - b0, 0.8, new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.35));
+  windowGrid({ ...f, pos: f.pos + f.sign * 0.8, c: f.c - q * side, w: bw }, yb, yt, 1, true);
+  windowGrid({ ...f, c: f.c + q * side, w: f.w / 2 }, yb, yt, 1, true);
+}
+
+function building(x0, x1, z0, z1, floors, color, style, ext, facing) {
+  const hmin = Math.min(H(z0), H(z1)), hmax = Math.max(H(z0), H(z1));
+  const yb = hmax + CURB, yt = yb + floors * 3.2 + 0.8;
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
+  box(cx, (hmin - 1 + yt) / 2, cz, w, yt - hmin + 1, d, color);
+  box(cx, yt + 0.2, cz, w + 0.3, 0.4, d + 0.3, style === 'house' ? '#fbf8f0' : '#e4e4e0');
+  colliders.push([x0, x1, z0, z1]);
+  if (style !== 'house') box(cx + (rnd() - 0.5) * w * 0.4, yt + 1.4, cz + (rnd() - 0.5) * d * 0.4, 3.5, 2, 3.5, '#8d949b');
+
+  const faces = {
+    xn: { axis: 'x', sign: -1, pos: x0, c: cz, w: d }, xp: { axis: 'x', sign: 1, pos: x1, c: cz, w: d },
+    zn: { axis: 'z', sign: -1, pos: z0, c: cx, w: w }, zp: { axis: 'z', sign: 1, pos: z1, c: cx, w: w },
+  };
+  for (const k in faces) {
+    if (!ext[k]) continue;           // shared walls get no detail
+    const f = faces[k];
+    if (style === 'house') {
+      if (k === facing) houseFacade(f, yb, yt, color);
+      else windowGrid(f, yb, yt, 0, true);
+    } else {
+      faceBox(f, 0, H(faceZ(f, 0)) + CURB + 1.5, f.w - 1.4, 2.6, 0.1, '#5d7384');   // ground-floor glazing
+      windowGrid(f, yb, yt, 1, false);
+    }
+  }
+}
+
+const BLOCK_TYPES = [
+  ['house', 'house', 'house'],   // north row: on the hill
+  ['house', 'tower', 'mid'],
+  ['mid', 'house', 'house'],
+];
+BLOCKS.forEach((bz, j) => BLOCKS.forEach((bx, i) => {
+  terrainBox(bx - BLOCK_HALF, bx + BLOCK_HALF, bz - BLOCK_HALF, bz + BLOCK_HALF, CURB, 1.15, '#d8d5cd');
+  const type = BLOCK_TYPES[j][i], L = LOT_HALF;
+  const alongZ = j === 0 ? true : rnd() < 0.5;   // hill houses face the climbing streets
+  const n = type === 'house' ? 4 + Math.floor(rnd() * 2) : type === 'mid' ? 3 : 2;
+  const cw = 2 * L / n;
+  for (let r = 0; r < 2; r++) for (let k = 0; k < n; k++) {
+    const a0 = -L + k * cw, a1 = a0 + cw, b0 = r ? 0 : -L, b1 = r ? L : 0;
+    const floors = type === 'house' ? pick([2, 3, 3, 3, 4]) : type === 'mid' ? 4 + Math.floor(rnd() * 4) : 8 + Math.floor(rnd() * 8);
+    const color = type === 'house' ? pick(PASTEL) : pick(GREY);
+    const style = type === 'house' ? 'house' : 'office';
+    if (alongZ) building(bx + b0, bx + b1, bz + a0, bz + a1, floors, color, style,
+      { xn: r === 0, xp: r === 1, zn: k === 0, zp: k === n - 1 }, r ? 'xp' : 'xn');
+    else building(bx + a0, bx + a1, bz + b0, bz + b1, floors, color, style,
+      { zn: r === 0, zp: r === 1, xn: k === 0, xp: k === n - 1 }, r ? 'zp' : 'zn');
+  }
+}));
+
+// ---------- Trees and streetlights ----------
+function tree(x, z) {
+  const y = H(z) + CURB, s = 1.3 + rnd() * 0.6, leaf = pick(LEAF);
+  box(x, y + 0.03, z, 1.2, 0.06, 1.2, '#8b8377');
+  shape(TRUNK, x, y + 1.5, z, 1, 3, 1, '#8a6b52');
+  shape(BLOB, x, y + 3.4 + s * 0.4, z, s, s * 1.1, s, leaf);
+  shape(BLOB, x + (rnd() - 0.5) * 1.2, y + 3.0 + s * 0.3, z + (rnd() - 0.5) * 1.2, s * 0.7, s * 0.7, s * 0.7, leaf);
+  colliders.push([x - 0.25, x + 0.25, z - 0.25, z + 0.25]);
+}
+function streetlight(x, z, dir) {
+  const y = H(z) + CURB;
+  box(x, y + 3, z, 0.14, 6, 0.14, '#4d5a5c');
+  box(x, y + 0.25, z, 0.3, 0.5, 0.3, '#4d5a5c');
+  box(x + dir * 0.8, y + 5.95, z, 1.7, 0.1, 0.1, '#4d5a5c');
+  box(x + dir * 1.55, y + 5.85, z, 0.6, 0.14, 0.28, '#fff3c4');
+  colliders.push([x - 0.2, x + 0.2, z - 0.2, z + 0.2]);
+}
+const EDGE = BLOCK_HALF - 1.4;
+for (const bx of BLOCKS) for (const bz of BLOCKS) {
+  for (const t of [-13, -4.5, 4.5, 13]) {
+    if (rnd() < 0.5) tree(bx - EDGE, bz + t);
+    if (rnd() < 0.5) tree(bx + EDGE, bz + t);
+    if (rnd() < 0.5) tree(bx + t, bz - EDGE);
+    if (rnd() < 0.5) tree(bx + t, bz + EDGE);
+  }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) streetlight(bx + sx * EDGE, bz + sz * EDGE, sx);
+}
+
+// ---------- Parked cars ----------
+function car(x, z, alongZ, flip) {
+  const yaw = (alongZ ? 0 : Math.PI / 2) + (flip ? Math.PI : 0);
+  const pitch = alongZ ? -Math.atan(slope(z)) : 0;
+  const m = new THREE.Matrix4().makeTranslation(x, H(z), z)
+    .multiply(new THREE.Matrix4().makeRotationX(pitch))
+    .multiply(new THREE.Matrix4().makeRotationY(yaw));
+  const color = pick(CAR);
+  box(0, 0.68, 0, 1.8, 0.7, 4.2, color, m);
+  box(0, 1.3, -0.2, 1.6, 0.56, 2.2, '#34404b', m);
+  box(0, 1.61, -0.2, 1.64, 0.08, 2.1, color, m);
+  box(0, 0.75, 2.1, 1.4, 0.16, 0.06, '#fff6d6', m);
+  box(0, 0.75, -2.1, 1.4, 0.16, 0.06, '#c9584f', m);
+  for (const wx of [-0.85, 0.85]) for (const wz of [-1.3, 1.3]) {
+    const wm = m.clone().multiply(new THREE.Matrix4().makeTranslation(wx, 0.33, wz))
+      .multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+    push(WHEEL, wm, '#24282d');
+  }
+  if (alongZ) colliders.push([x - 1, x + 1, z - 2.2, z + 2.2]);
+  else colliders.push([x - 2.2, x + 2.2, z - 1, z + 1]);
+}
+const PARK = ROAD_HALF - 1.1;
+for (const s of STREETS) for (const b of BLOCKS) for (const side of [-1, 1]) {
+  if (Math.abs(s + side * PARK) > 84) continue;   // no kerb on the outer edge of the map
+  for (const t of [-12, -4, 4, 12]) {
+    if (rnd() < 0.42) car(s + side * PARK, b + t + (rnd() - 0.5), true, side > 0);
+    if (rnd() < 0.42) car(b + t + (rnd() - 0.5), s + side * PARK, false, side > 0);
+  }
+}
+
+// ---------- Scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+const HORIZON = '#dcebf2';
+scene.background = new THREE.Color(HORIZON);
+scene.fog = new THREE.Fog(HORIZON, 120, 420);
+
+const cityGeo = new THREE.BufferGeometry();
+cityGeo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+cityGeo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+cityGeo.computeVertexNormals();   // non-indexed, so this gives flat low-poly shading
+const city = new THREE.Mesh(cityGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+city.castShadow = city.receiveShadow = true;
+scene.add(city);
+
+const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshLambertMaterial({ color: '#a9cbd8' }));
+water.rotation.x = -Math.PI / 2; water.position.y = -0.6;
+scene.add(water);
+
+const skyGeo = new THREE.SphereGeometry(700, 20, 10);
+{
+  const a = skyGeo.attributes.position, cols = [];
+  const lo = new THREE.Color(HORIZON), hi = new THREE.Color('#8cc1ea'), c = new THREE.Color();
+  for (let i = 0; i < a.count; i++) {
+    const t = Math.pow(Math.max(0, a.getY(i) / 700), 0.6);
+    c.copy(lo).lerp(hi, t); cols.push(c.r, c.g, c.b);
+  }
+  skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+}
+scene.add(new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
+
+scene.add(new THREE.HemisphereLight('#eaf4ff', '#b9ad9c', 1.7));
+const sun = new THREE.DirectionalLight('#fff1dc', 2.4);
+sun.position.set(80, 130, 60);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 400 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.25;
+scene.add(sun);
+renderer.shadowMap.autoUpdate = false;   // the city is static: render shadows once
+renderer.shadowMap.needsUpdate = true;
+
+// ---------- Player ----------
+const EYE = 1.7, RADIUS = 0.4, WALK = 4.5, RUN = 10;
+const camera = new THREE.PerspectiveCamera(70, 1, 0.2, 1500);
+camera.rotation.order = 'YXZ';
+const player = { x: -28, z: 46, yaw: 0, pitch: 0, eyeY: EYE };
+
+function groundY(x, z) {
+  let y = H(z);
+  for (const bx of BLOCKS) for (const bz of BLOCKS)
+    if (Math.abs(x - bx) <= BLOCK_HALF && Math.abs(z - bz) <= BLOCK_HALF) return y + CURB;
+  return y;
+}
+function blocked(x, z) {
+  if (Math.abs(x) > WORLD - 1 || Math.abs(z) > WORLD - 1) return true;
+  for (const c of colliders)
+    if (x > c[0] - RADIUS && x < c[1] + RADIUS && z > c[2] - RADIUS && z < c[3] + RADIUS) return true;
+  return false;
+}
+
+const keys = new Set();
+const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+addEventListener('keydown', e => { keys.add(e.code); if (MOVE_KEYS.includes(e.code)) e.preventDefault(); });
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  drag = { x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging');
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  player.yaw -= (e.clientX - drag.x) * 0.004;
+  player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch - (e.clientY - drag.y) * 0.004));
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+const endDrag = () => { drag = null; canvas.classList.remove('dragging'); };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+function step(dt) {
+  const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+  const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  if (f || r) {
+    const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN : WALK) * dt / Math.hypot(f, r);
+    const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+    const dx = (-sin * f + cos * r) * speed, dz = (-cos * f - sin * r) * speed;
+    // move one axis at a time so you slide along walls
+    if (!blocked(player.x + dx, player.z)) player.x += dx;
+    if (!blocked(player.x, player.z + dz)) player.z += dz;
+  }
+  const target = groundY(player.x, player.z) + EYE;
+  player.eyeY += (target - player.eyeY) * Math.min(1, dt * 14);
+  camera.position.set(player.x, player.eyeY, player.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+}
+
+window.__city = { player, step, blocked };   // handy for debugging in the console
+const clock = new THREE.Clock();
+step(0); player.eyeY = groundY(player.x, player.z) + EYE;
+renderer.setAnimationLoop(() => {
+  step(Math.min(clock.getDelta(), 0.05));
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
