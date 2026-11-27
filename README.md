@@ -4,7 +4,38 @@ A small 3D San Francisco you can walk, drive and fly through, right in the brows
 
 New Y Combinator startups fly a balloon at their real front doors, and famous movie scenes are marked at the spots where they were filmed. Find them all to win.
 
+![The Golden Gate Bridge in YCwood](screenshots/golden-gate.jpg)
+
 **Play:** open `index.html` in a browser, or visit the deployed site.
+
+## The city
+
+|  |  |
+|---|---|
+| <img src="screenshots/skyline-from-the-bay.jpg" alt="The Ferry Building and the skyline from the bay"><br>The Ferry Building and the skyline from the bay | <img src="screenshots/cupids-span-and-bay-bridge.jpg" alt="Cupid's Span and the Bay Bridge"><br>Cupid's Span and the Bay Bridge |
+| <img src="screenshots/painted-ladies.jpg" alt="The Painted Ladies on Steiner Street"><br>The Painted Ladies on Steiner Street | <img src="screenshots/city-hall.jpg" alt="City Hall"><br>City Hall |
+| <img src="screenshots/oracle-park.jpg" alt="Oracle Park"><br>Oracle Park | <img src="screenshots/bay-bridge-at-night.jpg" alt="The Bay Bridge at night"><br>The Bay Bridge at night |
+| <img src="screenshots/walking-the-golden-gate.jpg" alt="Walking across the Golden Gate"><br>Walking across the Golden Gate |  |
+
+## The game
+
+|  |  |
+|---|---|
+| <img src="screenshots/driving.jpg" alt="Get into any parked car and drive"><br>Get into any parked car and drive | <img src="screenshots/driving-at-night.jpg" alt="Headlights and lit windows at night"><br>Headlights and lit windows at night |
+| <img src="screenshots/startup-balloon.jpg" alt="Every YC startup flies a balloon at its front door"><br>Every YC startup flies a balloon at its front door | <img src="screenshots/movie-star.jpg" alt="A gold star marks each movie scene"><br>A gold star marks each movie scene |
+| <img src="screenshots/movie-card-with-cast.jpg" alt="Movie cards show who was on set"><br>Movie cards show who was on set | <img src="screenshots/winner.jpg" alt="Find everything to become a YCwood Legend"><br>Find everything to become a YCwood Legend |
+
+## How it grew
+
+It started as a three-by-three block of plain buildings and grew from there, one round at a time.
+
+|  |  |
+|---|---|
+| <img src="screenshots/grew-1-prototype.jpg" alt="Nov 10: the first prototype, nine blocks and one hill"><br>Nov 10: the first prototype, nine blocks and one hill | <img src="screenshots/grew-2-miniature-night.jpg" alt="Nov 10: the first YCwood, a miniature city with startups and movie scenes"><br>Nov 10: the first YCwood, a miniature city with startups and movie scenes |
+| <img src="screenshots/grew-3-miniature-painted-ladies.jpg" alt="Nov 10: detailed landmarks, like the Painted Ladies"><br>Nov 10: detailed landmarks, like the Painted Ladies | <img src="screenshots/grew-4-miniature-dragon-gate.jpg" alt="Nov 10: Chinatown's Dragon Gate in the miniature city"><br>Nov 10: Chinatown's Dragon Gate in the miniature city |
+| <img src="screenshots/grew-5-realism-pass.jpg" alt="Nov 11: real car shapes, glass and lighting"><br>Nov 11: real car shapes, glass and lighting | <img src="screenshots/grew-6-real-city.jpg" alt="Nov 11: rebuilt at real size from OpenStreetMap"><br>Nov 11: rebuilt at real size from OpenStreetMap |
+
+After that came the real landmarks, driving, traffic, the markers, points and titles, and the actors' faces, all by Nov 12.
 
 ## Controls
 
