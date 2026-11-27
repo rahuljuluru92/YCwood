@@ -103,6 +103,7 @@
   #intro .keys { margin-top: 18px; font-size: 13px; opacity: .85; letter-spacing: .3px; }
   #intro .phone { display: none; margin-top: 16px; max-width: 420px; font-size: 14px; line-height: 1.45; background: rgba(10,12,20,.45); padding: 11px 15px; border-radius: 12px; }
   body.touch #intro .phone { display: block; } body.touch #intro .keys, body.touch #help { display: none; }
+  body.touch:not(.started) #mini, body.touch:not(.started) #count { display: none; }
   @media (max-width: 700px) { #help { display: none; } #brand .s { display: none; } }
 </style>
 </head>
@@ -2332,7 +2333,7 @@ const EYE = 1.7, WALK = 5, RUN = 15;
 const keys = new Set();
 const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
 let started = false, cardPoi = null, nearPoi = null, READY = false;
-function start() { if (started || !READY) return; started = true; Object.assign(player, START); for (const t of traffic) t.dead = true; for (const p of peds) p.dead = true; $('intro').style.opacity = 0; setTimeout(() => $('intro').style.display = 'none', 600); }
+function start() { if (started || !READY) return; started = true; document.body.classList.add('started'); Object.assign(player, START); for (const t of traffic) t.dead = true; for (const p of peds) p.dead = true; $('intro').style.opacity = 0; setTimeout(() => $('intro').style.display = 'none', 600); }
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) return;
   start(); sfx.wake(); keys.add(e.code);
