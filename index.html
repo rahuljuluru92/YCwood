@@ -101,6 +101,8 @@
   #win .rain i { position: absolute; top: -16px; width: 8px; height: 12px; border-radius: 2px; animation: rain linear infinite; }
   @keyframes rain { to { top: 110%; } }
   #intro .keys { margin-top: 18px; font-size: 13px; opacity: .85; letter-spacing: .3px; }
+  #intro .phone { display: none; margin-top: 16px; max-width: 420px; font-size: 14px; line-height: 1.45; background: rgba(10,12,20,.45); padding: 11px 15px; border-radius: 12px; }
+  body.touch #intro .phone { display: block; } body.touch #intro .keys, body.touch #help { display: none; }
   @media (max-width: 700px) { #help { display: none; } #brand .s { display: none; } }
 </style>
 </head>
@@ -143,7 +145,8 @@
 <div id="card"></div>
 <div id="intro"><h1><i>YC</i>wood</h1>
   <p>Walk, drive or fly through San Francisco at real size, built from its real buildings, streets and hills. New Y Combinator startups fly a balloon at their real front door. Famous movie scenes have a gold star where they were shot.</p>
-  <div class="go" id="go">Loading the city…</div><div class="keys">WASD to walk · E to hop in a car · M for the map · find them all to win</div></div>
+  <div class="go" id="go">Loading the city…</div><div class="keys">WASD to walk · E to hop in a car · M for the map · find them all to win</div>
+  <div class="phone">On a phone or tablet? Walking and driving need a keyboard, so open it on a computer for the full game. Here you can still tap the map to jump around the city, drag to look around, and tap any balloon or star.</div></div>
 <div id="err" class="panel"></div>
 <div id="cam"></div>
 <div id="credit">Map data © OpenStreetMap contributors · Elevation: USGS via open terrain tiles</div>
@@ -2065,7 +2068,9 @@ const skyFollow = scene.children.filter(o => o === sky || (o.isPoints && o.mater
 for (const f of fogBanks) { f.position.set(f.position.x * 9, f.position.y * 4, f.position.z * 9); f.scale.multiplyScalar(7); f.userData.x = f.position.x; }
 
 /* ---------- Bodycam view: wide lens, flat colour, grain, a walking sway ---------- */
-const QP = new URLSearchParams(location.search).get('q');   // ?q=low starts on fast graphics, ?q=high never steps down
+const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;   // a phone or tablet: no keyboard to walk or drive with
+if (TOUCH) document.body.classList.add('touch');
+const QP = new URLSearchParams(location.search).get('q') || (TOUCH ? 'low' : null);   // ?q=low starts on fast graphics, ?q=high never steps down; phones start fast
 let bodycam = false, camPhase = 0, cinema = QP !== 'low';
 // the picture is drawn off screen first, so bright lights can glow and the frame gets a film look (or the bodycam lens)
 const post = (() => {
@@ -2509,7 +2514,7 @@ function drawMap() {
 function setBigMap(on) {
   bigMap = on; const w = on ? Math.min(innerWidth - 60, (innerHeight - 110) * MAPW / MAPH, 980) : 208;
   mapC.width = Math.round(w); mapC.height = Math.round(w * MAPH / MAPW);
-  $('mini').classList.toggle('big', on); $('mapt').textContent = on ? 'Click anywhere to travel there · M or Esc to close' : 'M: open map';
+  $('mini').classList.toggle('big', on); $('mapt').textContent = on ? (TOUCH ? 'Tap anywhere to travel there' : 'Click anywhere to travel there · M or Esc to close') : (TOUCH ? 'Tap for the map' : 'M: open map');
   drawBase(); drawMap();
 }
 $('mini').addEventListener('click', e => {
@@ -2587,7 +2592,7 @@ player.x = ATTRACT[0]; player.z = ATTRACT[1]; for (let i = 0; i < 60 && !stream(
 READY = true;
 window.__yc = { discover, score, sfx, traffic, myCars, get awards() { return awards; }, get cinema() { return cinema; }, drive, enterCar, exitCar, nearCar, start, get started() { return started; }, player, step, blocked, POIS, groundY, setTime: t => { dayT = t; }, openCard, H, renderer, scene, camera, ROADS, liveB, liveD, stream, nearestRoad, deckY, props, toLocal, buildingAt, setBody: v => { bodycam = v; camera.fov = v ? 92 : 70; camera.updateProjectionMatrix(); }, counts: { buildings: [...BLD.values()].reduce((a, l) => a + l.length, 0), roads: ROADS.length, tall: TALL.length } };
 const clock = new THREE.Clock();
-$('go').textContent = 'Click or press any key to explore';
+$('go').textContent = TOUCH ? 'Tap to look around' : 'Click or press any key to explore';
 if (QP === 'low') { sun.castShadow = false; renderer.setPixelRatio(1); resize(); }
 let aqStage = QP ? 9 : 0, aqT = 0, aqN = 0, aqSum = 0;   // if the first seconds run slowly, step the graphics down by itself
 renderer.setAnimationLoop(() => {
