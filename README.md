@@ -6,7 +6,7 @@ New Y Combinator startups fly a balloon at their real front doors, and famous mo
 
 ![The Golden Gate Bridge in YCwood](screenshots/golden-gate.jpg)
 
-**Play:** open `index.html` in a browser, or visit the deployed site.
+**Play:** open `index.html` in a browser, or visit the deployed site. It's best on a computer with a keyboard; on a phone you can still tap the map to jump around and tap the balloons and stars.
 
 ## The city
 
@@ -36,6 +36,14 @@ It started as a three-by-three block of plain buildings and grew from there, one
 | <img src="screenshots/grew-5-realism-pass.jpg" alt="Nov 11: real car shapes, glass and lighting"><br>Nov 11: real car shapes, glass and lighting | <img src="screenshots/grew-6-real-city.jpg" alt="Nov 11: rebuilt at real size from OpenStreetMap"><br>Nov 11: rebuilt at real size from OpenStreetMap |
 
 After that came the real landmarks, driving, traffic, the markers, points and titles, and the actors' faces, all by Nov 12.
+
+## Earlier versions
+
+The game grew in stages, and the earlier versions are still in `versions/`. On the deployed site, open them by adding the path to the address:
+
+- `/versions/prototype.html`: the first prototype, nine blocks and one hill
+- `/versions/miniature.html`: the first YCwood, a miniature city on a stylised grid
+- `/versions/photoreal.html`: an experiment on Google's scanned 3D city, which needs your own Google Maps Platform key
 
 ## Controls
 
@@ -71,4 +79,4 @@ After that came the real landmarks, driving, traffic, the markers, points and ti
 - Roger Moore: [photo](https://commons.wikimedia.org/wiki/File:Sir_Roger_Moore_3_b.jpg), Allan warren, CC BY-SA 3.0
 - Tanya Roberts: [photo](https://commons.wikimedia.org/wiki/File:Tanya_Roberts_-_Studio_portrait_%281980%29.jpg), Associated Press, Public domain
 
-Built with Claude.
+Built with Claude Fable 5.2 and Claude Opus 5.5.
